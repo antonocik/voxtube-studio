@@ -19,6 +19,8 @@ from . import uploads
 from .config import Settings, get_settings
 from .jobs import JobManager
 from .pipeline.tts import TTSError, TTSRequest, available_backends, resolve_backend_name
+from .pipeline.voicechange import PRESETS as VOICE_CHANGE_PRESETS
+from .pipeline.voicechange import VoiceChange, apply_voice_change, dub_track
 from .schemas import (
     LANGUAGES,
     VOICE_MODES,
@@ -30,9 +32,10 @@ from .schemas import (
     TranslatePreviewResponse,
     TTSPreviewRequest,
     UploadOut,
+    VoiceChangeOptions,
 )
 from .store import JobStore
-from .utils import have
+from .utils import ToolError, have, run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("voxtube")
@@ -282,6 +285,142 @@ def create_app() -> FastAPI:
         return FileResponse(candidate, filename=candidate.name)
 
     # --- previews --------------------------------------------------------
+    @app.post("/api/jobs/{job_id}/revoice", response_model=JobCreated, status_code=202)
+    async def revoice_job(
+        request: Request, job_id: str, payload: VoiceChangeOptions
+    ) -> JobCreated:
+        manager = manager_of(request)
+        record = store_of(request).get(job_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        if record.status != "done":
+            raise HTTPException(status_code=409, detail="only finished jobs can be re-voiced")
+        change = VoiceChange.from_options(payload)
+        if change is None or change.is_identity:
+            raise HTTPException(status_code=400, detail="choose a voice preset or pitch shift")
+        base = JobSpec(**record.spec)
+        spec = base.model_copy(
+            update={
+                "options": base.options.model_copy(
+                    update={"voice_change": payload, "revoice_from": job_id}
+                )
+            }
+        )
+        created = manager.submit(spec)
+        return JobCreated(id=created.id, status=created.status)
+
+    @app.post("/api/jobs/{job_id}/voice-preview")
+    async def voice_preview(request: Request, job_id: str, payload: VoiceChangeOptions):
+        settings = settings_of(request)
+        if store_of(request).get(job_id) is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        workdir = settings.job_dir(job_id)
+        dub = dub_track(workdir)
+        if dub is None:
+            raise HTTPException(status_code=409, detail="this job has no dub track to preview")
+        change = VoiceChange.from_options(payload)
+        if change is None or change.is_identity:
+            raise HTTPException(status_code=400, detail="choose a voice preset or pitch shift")
+
+        start = 0.0
+        manifest = workdir / "output" / "manifest.json"
+        if manifest.exists():
+            try:
+                segments = json.loads(manifest.read_text(encoding="utf-8")).get("segments") or []
+                if segments:
+                    start = max(0.0, float(segments[0]["start"]))
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                start = 0.0
+
+        preview_dir = settings.data_dir / "previews"
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        clip = preview_dir / f"{uuid.uuid4().hex[:10]}-clip.wav"
+        run(
+            [
+                "ffmpeg", "-hide_banner", "-nostdin", "-y",
+                "-ss", f"{start:.3f}", "-t", "6", "-i", str(dub),
+                "-c:a", "pcm_s16le", str(clip),
+            ]
+        )
+        out_path = preview_dir / f"{uuid.uuid4().hex[:10]}-preview.wav"
+        try:
+            apply_voice_change(
+                clip,
+                out_path,
+                change,
+                sample_rate=settings.sample_rate,
+                log=lambda message: log.info(message),
+            )
+        except ToolError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return FileResponse(
+            out_path,
+            media_type="audio/wav",
+            filename="voice-preview.wav",
+            headers={"X-Voice-Preset": change.preset},
+        )
+
+    @app.get("/api/voice-presets")
+    async def voice_presets() -> dict:
+        return {
+            "presets": [
+                {"id": name, "pitch": values["pitch"], "bass": values["bass"], "treble": values["treble"]}
+                for name, values in VOICE_CHANGE_PRESETS.items()
+            ],
+            "formant_preserved": True,
+        }
+
+    @app.post("/api/preview/voice-change")
+    async def preview_voice_change(
+        request: Request,
+        file: UploadFile | None = File(default=None),
+        upload_id: str | None = Form(default=None),
+        preset: str = Form(default="neutral"),
+        pitch_semitones: float | None = Form(default=None),
+        bass_db: float | None = Form(default=None),
+        treble_db: float | None = Form(default=None),
+        formant_preserved: bool = Form(default=True),
+    ):
+        settings = settings_of(request)
+        try:
+            options = VoiceChangeOptions(
+                preset=preset,
+                pitch_semitones=pitch_semitones,
+                bass_db=bass_db,
+                treble_db=treble_db,
+                formant_preserved=formant_preserved,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        change = VoiceChange.from_options(options)
+        source_path: Path | None = None
+        if file is not None:
+            preview_dir = settings.data_dir / "previews"
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            source_path = preview_dir / f"{uuid.uuid4().hex[:10]}{Path(file.filename or '.wav').suffix}"
+            source_path.write_bytes(await file.read())
+        elif upload_id:
+            source_path = uploads.upload_file(settings, upload_id, kind="media")
+        if source_path is None or not source_path.exists():
+            raise HTTPException(status_code=400, detail="send a file or an upload_id to change")
+        out_path = settings.data_dir / "previews" / f"{uuid.uuid4().hex[:10]}-voice.wav"
+        try:
+            apply_voice_change(
+                source_path,
+                out_path,
+                change,
+                sample_rate=settings.sample_rate,
+                log=lambda message: log.info(message),
+            )
+        except ToolError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return FileResponse(
+            out_path,
+            media_type="audio/wav",
+            filename="voice-change.wav",
+            headers={"X-Voice-Preset": change.preset},
+        )
+
     @app.post("/api/preview/translate", response_model=TranslatePreviewResponse)
     async def preview_translate(request: Request, payload: TranslatePreviewRequest) -> TranslatePreviewResponse:
         from .pipeline.translate import build_translator

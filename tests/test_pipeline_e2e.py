@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from app.pipeline.runner import JobCanceled, JobContext, run_job
-from app.schemas import JobOptions, JobSpec
+from app.schemas import JobOptions, JobSpec, VoiceChangeOptions
 from app.store import JobStore
 
 
@@ -106,3 +106,42 @@ def test_same_language_skips_translation_artifacts(settings, sample_media):
     bilingual = (output / "subtitles.bilingual.srt").read_text(encoding="utf-8").strip().splitlines()
     texts = [line for line in bilingual if line and "-->" not in line and not line.isdigit()]
     assert len(texts) == 4
+
+
+def test_voice_change_is_applied_to_the_dub(settings, sample_media):
+    spec = JobSpec(
+        source=str(sample_media),
+        source_lang="en",
+        target_lang="id",
+        options=JobOptions(voice_change=VoiceChangeOptions(preset="female")),
+    )
+    record, result, _ = _run(settings, spec)
+
+    assert "female" in result["stats"]["voice_change"]
+    workdir = settings.job_dir(record.id)
+    assert (workdir / "dub" / "dub-voiced.wav").exists()
+    assert (workdir / "output" / "dubbed.mp4").exists()
+
+
+def test_revoice_reuses_the_existing_dub(settings, sample_media):
+    base_spec = JobSpec(source=str(sample_media), source_lang="en", target_lang="id")
+    base_record, base_result, _ = _run(settings, base_spec)
+
+    spec = JobSpec(
+        source=str(sample_media),
+        source_lang="en",
+        target_lang="id",
+        options=JobOptions(
+            voice_change=VoiceChangeOptions(preset="deep", pitch_semitones=-4),
+            revoice_from=base_record.id,
+        ),
+    )
+    record, result, _ = _run(settings, spec)
+
+    assert result["stats"]["revoice_of"] == base_record.id
+    assert "deep" in result["stats"]["voice_change"]
+    assert len(result["segments"]) == len(base_result["segments"])
+    names = {item["name"] for item in result["artifacts"]}
+    assert {"dubbed.mp4", "dubbed.wav", "subtitles.bilingual.srt", "manifest.json"} <= names
+    output = settings.job_dir(record.id) / "output"
+    assert (output / "dubbed.mp4").stat().st_size > 10_000

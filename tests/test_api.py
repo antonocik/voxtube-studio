@@ -131,3 +131,76 @@ def test_local_path_rejected_when_disabled(settings, monkeypatch, sample_media):
         response = client.post("/api/jobs", json={"source": str(sample_media), "target_lang": "id"})
         assert response.status_code == 400
         assert "local paths" in response.json()["detail"]
+
+
+def test_voice_presets_and_preview(settings, sample_media):
+    with _client() as client:
+        presets = client.get("/api/voice-presets").json()["presets"]
+        assert {item["id"] for item in presets} >= {"neutral", "deep", "female"}
+
+        response = client.post(
+            "/api/preview/voice-change",
+            files={"file": ("sample.mp4", sample_media.read_bytes(), "video/mp4")},
+            data={"preset": "female", "pitch_semitones": "3"},
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("audio/wav")
+        assert len(response.content) > 10_000
+
+
+def test_revoice_requires_finished_job(settings, sample_media):
+    with _client() as client:
+        assert client.post("/api/jobs/missing/revoice", json={"preset": "deep"}).status_code == 404
+
+        created = client.post(
+            "/api/jobs",
+            json={"source": str(sample_media), "source_lang": "en", "target_lang": "id"},
+        ).json()
+        neutral = client.post(f"/api/jobs/{created['id']}/revoice", json={"preset": "neutral"})
+        assert neutral.status_code in {400, 409}
+
+
+def test_revoice_produces_new_outputs(settings, sample_media):
+    with _client() as client:
+        created = client.post(
+            "/api/jobs",
+            json={"source": str(sample_media), "source_lang": "en", "target_lang": "id"},
+        ).json()
+
+        def wait(job_id):
+            deadline = time.time() + 180
+            while time.time() < deadline:
+                job = client.get(f"/api/jobs/{job_id}").json()
+                if job["status"] in {"done", "failed", "canceled"}:
+                    return job
+                time.sleep(1)
+            raise AssertionError("job did not finish in time")
+
+        base = wait(created["id"])
+        assert base["status"] == "done", base.get("error")
+
+        response = client.post(
+            f"/api/jobs/{created['id']}/revoice",
+            json={"preset": "deep", "pitch_semitones": -4},
+        )
+        assert response.status_code == 202
+        revoiced = wait(response.json()["id"])
+
+        assert revoiced["status"] == "done", revoiced.get("error")
+        assert revoiced["spec"]["options"]["revoice_from"] == created["id"]
+        stats = revoiced["result"]["stats"]
+        assert stats["revoice_of"] == created["id"]
+        assert "deep" in stats["voice_change"]
+        assert len(revoiced["result"]["segments"]) == len(base["result"]["segments"])
+
+        names = {item["name"] for item in revoiced["result"]["artifacts"]}
+        assert {"dubbed.mp4", "dubbed.wav", "subtitles.bilingual.srt"} <= names
+        audio = client.get(f"/api/jobs/{revoiced['id']}/files/dubbed.wav")
+        assert audio.status_code == 200 and len(audio.content) > 10_000
+
+        preview = client.post(
+            f"/api/jobs/{created['id']}/voice-preview", json={"preset": "female"}
+        )
+        assert preview.status_code == 200
+        assert preview.headers["content-type"].startswith("audio/wav")
+        assert len(preview.content) > 10_000

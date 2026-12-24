@@ -16,7 +16,7 @@ from pathlib import Path
 from .config import get_settings
 from .pipeline.runner import JobContext, STAGE_LABELS, run_job
 from .pipeline.tts import resolve_backend_name
-from .schemas import JobOptions, JobSpec
+from .schemas import JobOptions, JobSpec, VoiceChangeOptions
 from .store import JobStore
 
 
@@ -39,6 +39,10 @@ def _build_parser() -> argparse.ArgumentParser:
                      choices=["llm", "google", "identity"], help="translation provider override")
     dub.add_argument("--max-speed", dest="max_speed", type=float, default=None,
                      help="maximum atempo speed-up for time fitting (default 1.35)")
+    dub.add_argument("--voice-preset", dest="voice_preset", default=None,
+                     help="voice changer preset: neutral|deep|female|child|warm|bright")
+    dub.add_argument("--pitch", dest="pitch_semitones", type=float, default=None,
+                     help="voice changer pitch shift in semitones (-12..12)")
     dub.add_argument("--out", dest="output_dir", default=None, help="copy finished files here")
 
     caps = sub.add_parser("capabilities", help="show detected backends")
@@ -50,6 +54,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _log(message: str) -> None:
     print(f"  {message}", flush=True)
+
+
+def _voice_change(args: argparse.Namespace) -> VoiceChangeOptions | None:
+    preset = args.voice_preset or "neutral"
+    if preset == "neutral" and args.pitch_semitones is None:
+        return None
+    return VoiceChangeOptions(preset=preset, pitch_semitones=args.pitch_semitones)
 
 
 def _cmd_dub(args: argparse.Namespace) -> int:
@@ -68,6 +79,7 @@ def _cmd_dub(args: argparse.Namespace) -> int:
             asr=args.asr,
             translator=args.translator,
             max_speed=args.max_speed,
+            voice_change=_voice_change(args),
         ),
     )
     record = store.create(spec.model_dump())

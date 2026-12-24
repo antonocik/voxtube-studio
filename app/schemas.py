@@ -55,6 +55,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+VOICE_PRESETS = ("neutral", "deep", "female", "child", "warm", "bright")
+
+
+class VoiceChangeOptions(BaseModel):
+    """Post-synthesis voice change; unset fields inherit the preset values."""
+
+    preset: str = "neutral"
+    pitch_semitones: float | None = Field(default=None, ge=-12, le=12)
+    bass_db: float | None = Field(default=None, ge=-12, le=12)
+    treble_db: float | None = Field(default=None, ge=-12, le=12)
+    formant_preserved: bool = True
+
+    @field_validator("preset")
+    @classmethod
+    def _known_preset(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in VOICE_PRESETS:
+            raise ValueError(f"unsupported voice preset: {value}")
+        return value
+
+
 class JobOptions(BaseModel):
     voice_mode: Literal["clone", "design", "upload"] = "clone"
     voice_description: str | None = Field(default=None, max_length=400)
@@ -68,6 +89,8 @@ class JobOptions(BaseModel):
     tts_backend: str | None = None
     asr: str | None = None
     max_duration: float | None = Field(default=None, ge=10, le=21600)
+    voice_change: VoiceChangeOptions | None = None
+    revoice_from: str | None = Field(default=None, description="Re-render an existing job with a new voice")
 
 
 class JobSpec(BaseModel):

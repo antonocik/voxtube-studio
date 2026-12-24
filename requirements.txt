@@ -1,0 +1,15 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7
+httpx>=0.27
+yt-dlp>=2025.1.1
+numpy>=1.26
+soundfile>=0.12
+
+# Real TTS engine (VoxCPM2). Needs torch; on CPU install with:
+#   uv pip install --torch-backend=cpu -r requirements-tts.txt
+# -r requirements-tts.txt  (optional)
+
+# Optional ASR fallback when a video has no usable captions
+# faster-whisper>=1.0

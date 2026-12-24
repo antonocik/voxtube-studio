@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VoxTube Studio — Bilingual Dubbing Deck</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="masthead">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </span>
+    <div class="brand-text">
+      <h1>Vox<span>Tube</span> <em>Studio</em></h1>
+      <p data-i18n="tagline">Dubbing bilingual &amp; subtitle untuk YouTube, ditenagai VoxCPM</p>
+    </div>
+  </div>
+  <div class="masthead-right">
+    <div class="badges" id="badges" aria-live="polite"></div>
+    <div class="lang-switch" role="group" aria-label="Interface language">
+      <button type="button" data-ui-lang="id" class="is-active">ID</button>
+      <button type="button" data-ui-lang="en">EN</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- ============ DECK ============ -->
+  <section class="deck" aria-labelledby="deck-title">
+    <div class="deck-head">
+      <h2 id="deck-title" data-i18n="deckTitle">Deck dubbing</h2>
+      <p data-i18n="deckHint">Tempel tautan YouTube, atau unggah berkas video sendiri.</p>
+    </div>
+
+    <form id="job-form" class="deck-form" novalidate>
+      <div class="field">
+        <label for="source" data-i18n="sourceLabel">Sumber</label>
+        <div class="source-row">
+          <input id="source" name="source" type="text" autocomplete="off" spellcheck="false"
+                 data-i18n-placeholder="sourcePlaceholder" placeholder="https://www.youtube.com/watch?v=…" />
+          <label class="upload-btn" for="media-file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span data-i18n="upload">Unggah</span>
+          </label>
+          <input id="media-file" type="file" accept="video/*,audio/*,.srt,.vtt" hidden />
+        </div>
+        <p class="hint" id="source-hint" data-i18n="sourceHint">Video, audio, atau URL langsung. Subtitle .srt/.vtt ikut terbaca.</p>
+      </div>
+
+      <div class="lang-pair">
+        <div class="field">
+          <label for="source-lang" data-i18n="sourceLang">Bahasa asli</label>
+          <select id="source-lang"></select>
+        </div>
+        <button type="button" id="swap-langs" class="swap" data-i18n-title="swap" title="Tukar bahasa">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3"/></svg>
+        </button>
+        <div class="field">
+          <label for="target-lang" data-i18n="targetLang">Bahasa dubbing</label>
+          <select id="target-lang"></select>
+        </div>
+      </div>
+
+      <fieldset class="field voice-mode">
+        <legend data-i18n="voiceMode">Mode suara</legend>
+        <div class="segmented" id="voice-mode">
+          <button type="button" data-mode="clone" class="is-active" data-i18n="voiceClone">Kloning suara asli</button>
+          <button type="button" data-mode="design" data-i18n="voiceDesign">Desain suara</button>
+          <button type="button" data-mode="upload" data-i18n="voiceUpload">Suara saya</button>
+        </div>
+        <p class="hint" id="voice-hint" data-i18n="voiceCloneHint">Timbre pembicara asli dipakai ulang di bahasa target.</p>
+      </fieldset>
+
+      <div class="field voice-extra" id="design-field" hidden>
+        <label for="voice-desc" data-i18n="voiceDesc">Deskripsi suara</label>
+        <input id="voice-desc" type="text" maxlength="400"
+               data-i18n-placeholder="voiceDescPlaceholder" placeholder="mis. pria muda, hangat, tempo santai" />
+      </div>
+
+      <div class="field voice-extra" id="reference-field" hidden>
+        <label for="reference-file" data-i18n="reference">Audio referensi (3–10 detik)</label>
+        <input id="reference-file" type="file" accept="audio/*" />
+      </div>
+
+      <details class="advanced">
+        <summary data-i18n="advanced">Pengaturan lanjutan</summary>
+        <div class="advanced-grid">
+          <label class="field">
+            <span data-i18n="timesteps">Langkah inferensi</span>
+            <input id="timesteps" type="number" min="4" max="32" step="1" placeholder="10" />
+          </label>
+          <label class="field">
+            <span data-i18n="cfg">CFG</span>
+            <input id="cfg" type="number" min="1" max="4" step="0.1" placeholder="2.0" />
+          </label>
+          <label class="field">
+            <span data-i18n="mix">Bed audio asli</span>
+            <input id="mix" type="number" min="0" max="0.5" step="0.05" placeholder="0" />
+          </label>
+          <label class="field">
+            <span data-i18n="backend">Mesin TTS</span>
+            <select id="backend">
+              <option value="" data-i18n="auto">Otomatis</option>
+              <option value="voxcpm">VoxCPM (lokal)</option>
+              <option value="http">HTTP server</option>
+              <option value="demo">Demo</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      <div class="deck-actions">
+        <button type="submit" class="primary" id="submit-btn">
+          <span data-i18n="startDubbing">Mulai dubbing</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m0 0-5-5m5 5-5 5"/></svg>
+        </button>
+        <button type="button" class="ghost" id="preview-voice" data-i18n="previewVoice">Coba suara</button>
+      </div>
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+    </form>
+
+    <div class="translator-preview">
+      <div class="tp-head">
+        <h3 data-i18n="tpTitle">Cek terjemahan</h3>
+        <button type="button" class="link" id="tp-run" data-i18n="tpRun">Terjemahkan</button>
+      </div>
+      <textarea id="tp-text" rows="2" data-i18n-placeholder="tpPlaceholder" placeholder="Tulis satu kalimat…"></textarea>
+      <p class="tp-out" id="tp-out" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <!-- ============ QUEUE ============ -->
+  <section class="queue" aria-labelledby="queue-title">
+    <div class="queue-head">
+      <h2 id="queue-title" data-i18n="queueTitle">Antrean</h2>
+      <button type="button" class="link" id="refresh" data-i18n="refresh">Muat ulang</button>
+    </div>
+    <ul class="job-list" id="job-list"></ul>
+    <p class="empty" id="queue-empty" data-i18n="queueEmpty">Belum ada pekerjaan. Mulai dari deck di samping.</p>
+  </section>
+</main>
+
+<!-- ============ DETAIL ============ -->
+<section class="detail" id="detail" hidden aria-live="polite">
+  <div class="detail-head">
+    <div>
+      <p class="eyebrow" id="detail-eyebrow"></p>
+      <h2 id="detail-title">—</h2>
+      <p class="meta" id="detail-meta"></p>
+    </div>
+    <div class="detail-actions">
+      <button type="button" class="ghost" id="cancel-btn" data-i18n="cancel" hidden>Batalkan</button>
+      <button type="button" class="link danger" id="delete-btn" data-i18n="delete">Hapus</button>
+    </div>
+  </div>
+
+  <div class="stage-rail" id="stage-rail"></div>
+  <div class="progress"><div class="progress-bar" id="progress-bar"></div><span id="progress-label">0%</span></div>
+
+  <div class="detail-grid">
+    <div class="panel players" id="players" hidden>
+      <div class="panel-head">
+        <h3 data-i18n="playerTitle">Pratinjau A/B</h3>
+        <div class="segmented small" id="ab-toggle">
+          <button type="button" data-ab="dub" class="is-active" data-i18n="dubTrack">Dubbing</button>
+          <button type="button" data-ab="original" data-i18n="originalTrack">Asli</button>
+        </div>
+      </div>
+      <video id="player" controls playsinline preload="metadata"></video>
+      <div class="stats" id="stats"></div>
+    </div>
+
+    <div class="panel log-panel">
+      <div class="panel-head">
+        <h3 data-i18n="logTitle">Log proses</h3>
+        <span class="mono" id="log-stage"></span>
+      </div>
+      <ol class="log" id="log"></ol>
+    </div>
+  </div>
+
+  <div class="panel" id="downloads-panel" hidden>
+    <div class="panel-head"><h3 data-i18n="downloadsTitle">Unduhan</h3></div>
+    <div class="downloads" id="downloads"></div>
+  </div>
+
+  <div class="panel" id="transcript-panel" hidden>
+    <div class="panel-head">
+      <h3 data-i18n="transcriptTitle">Transkrip bilingual</h3>
+      <span class="mono" id="segment-count"></span>
+    </div>
+    <div class="transcript" id="transcript"></div>
+  </div>
+</section>
+
+<footer class="foot">
+  <p>VoxCPM2 · <span data-i18n="footNote">30 bahasa, kloning suara nol-contoh, audio 48 kHz</span></p>
+  <p class="mono" id="foot-backend"></p>
+</footer>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -35,6 +35,7 @@ Tempel tautan YouTube → dapatkan video dengan **dua trek audio** (dubbing + as
 - **Kloning suara VoxCPM2** — setiap segmen memakai potongan audio asli pada rentang waktu yang sama sebagai referensi, sehingga timbre pembicara terbawa ke bahasa target. Tersedia juga mode *voice design* (suara baru dari deskripsi) dan *suara saya* (unggah 3–10 detik referensi).
 - **Time-fit otomatis** — klip yang kepanjangan dipercepat (hingga `VOXTUBE_MAX_SPEED`), yang terlalu pendek diperlambat ringan, lalu diletakkan tepat pada timeline dengan fade 20 ms; sisa audio di celah tetap kosong agar tidak menabrak segmen berikutnya.
 - **Keluaran bilingual** — MP4 dengan trek audio dubbing (default) + trek asli, subtitle bilingual tertanam (soft subs), `subtitles.bilingual.srt/.vtt`, SRT per bahasa, `dubbed.wav`, `manifest.json`.
+- **Ubah suara (voice changer)** — setelah job selesai, trek dubbing bisa diubah nadanya tanpa sintesis ulang: 6 preset (`neutral`, `deep`, `female`, `child`, `warm`, `bright`), geser pitch −12…+12 semitone, plus EQ bass/treble. Memakai `rubberband` (formant dipertahankan) bila ffmpeg mendukungnya, jika tidak jatuh ke `asetrate`+`atempo`. Ada tombol *Dengar cuplikan* (6 detik) sebelum render ulang; hasilnya job baru yang memakai ulang transkrip, subtitle, dan video asli.
 - **Pratinjau A/B** di UI: tombol *Dubbing* / *Asli* untuk membandingkan hasil.
 - **UI dua bahasa** (Indonesia/English), progres per tahap, log pipeline langsung (SSE), unduhan per artefak.
 - **CLI & REST API** untuk otomasi/batch.
@@ -106,6 +107,9 @@ python -m app.cli dub "https://www.youtube.com/watch?v=XXXXXXXXXXX" --to id --fr
 python -m app.cli dub ./rekaman.mp4 --to en --voice design \
     --desc "pria muda, hangat, tempo santai" --out ./hasil
 
+# ubah suara hasil dubbing: preset + geser pitch (semitone)
+python -m app.cli dub ./rekaman.mp4 --to id --voice-preset deep --pitch -2
+
 # paksa mesin transkrip/terjemahan tertentu, batasi percepatan audio
 python -m app.cli dub ./rekaman.mp4 --to id --asr whisper --translator google --max-speed 1.25
 
@@ -128,7 +132,11 @@ python -m app.cli jobs
 | `POST` | `/api/jobs/{id}/cancel` | batalkan |
 | `DELETE` | `/api/jobs/{id}` | hapus pekerjaan + berkasnya |
 | `GET` | `/api/jobs/{id}/files/{name}` | unduh artefak (dibatasi ke folder job) |
+| `POST` | `/api/jobs/{id}/revoice` | ubah suara job yang sudah selesai → job baru (`preset`, `pitch_semitones`, `bass_db`, `treble_db`, `formant_preserved`) |
+| `POST` | `/api/jobs/{id}/voice-preview` | cuplikan 6 detik dari trek dubbing dengan suara baru (WAV) |
+| `GET` | `/api/voice-presets` | daftar preset ubah suara beserta nilai pitch/bass/treble |
 | `POST` | `/api/preview/translate` | uji terjemahan satu kalimat |
+| `POST` | `/api/preview/voice-change` | ubah suara berkas apa pun (multipart `file` atau `upload_id`) → WAV |
 | `POST` | `/api/preview/tts` | uji suara (WAV), termasuk *voice design* |
 
 Contoh:
@@ -144,7 +152,22 @@ curl -X POST localhost:8000/api/jobs -H 'content-type: application/json' -d '{
 
 Opsi pekerjaan: `voice_mode` (`clone`/`design`/`upload`), `voice_description`, `reference_upload_id`,
 `cfg_value`, `inference_timesteps`, `max_speed`, `mix_original_gain` (0–0.5, bed audio asli),
-`bilingual_subtitles`, `translator`, `asr`, `tts_backend`, `max_duration`.
+`bilingual_subtitles`, `translator`, `asr`, `tts_backend`, `max_duration`, `voice_change`.
+
+Ubah suara bisa diminta sejak awal (`options.voice_change`) atau menyusul lewat `/revoice`:
+
+```bash
+# 1. dubbing biasa
+curl -X POST localhost:8000/api/jobs -H 'content-type: application/json' \
+  -d '{"source":"https://youtu.be/XXXXXXXXXXX","target_lang":"id"}'
+
+# 2. setelah job selesai, render ulang dengan suara lebih berat
+curl -X POST localhost:8000/api/jobs/<job-id>/revoice -H 'content-type: application/json' \
+  -d '{"preset":"deep","pitch_semitones":-3}'
+```
+
+`voice_change` menerima `preset` (nama preset) dan `pitch_semitones`/`bass_db`/`treble_db`
+(bila diisi, menimpa nilai preset) serta `formant_preserved` (default `true`).
 
 ## Konfigurasi utama
 

@@ -8,13 +8,22 @@ const state = {
   referenceUploadId: null,
   events: null,
   pollTimer: null,
-  playerSrc: null
+  playerSrc: null,
+  presets: [],
+  preset: "neutral",
+  previewUrl: null
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 const STAGES = ["ingest", "transcript", "translate", "voices", "tts", "align", "subtitles", "mux"];
+const REVOICE_STAGES = ["voices", "subtitles", "mux"];
+
+function stagesFor(job) {
+  const options = (job && job.spec && job.spec.options) || {};
+  return options.revoice_from ? REVOICE_STAGES : STAGES;
+}
 
 /* ---------------- helpers ---------------- */
 async function api(path, options = {}) {
@@ -78,6 +87,7 @@ function applyLanguage() {
     node.classList.toggle("is-active", node.dataset.uiLang === window.currentLang);
   });
   populateLanguages();
+  renderPresetControls();
   renderQueue();
   if (state.selectedId) {
     const job = state.jobs.find((item) => item.id === state.selectedId);
@@ -130,6 +140,46 @@ function populateLanguages() {
   sourceSelect.value = previousSource || "auto";
   targetSelect.value = previousTarget || "id";
   if (!targetSelect.value) targetSelect.value = "id";
+}
+
+/* ---------------- voice presets ---------------- */
+function presetLabel(id) {
+  const key = `preset_${id}`;
+  const label = t(key);
+  return label === key ? id : label;
+}
+
+async function loadVoicePresets() {
+  try {
+    const data = await api("/api/voice-presets");
+    state.presets = data.presets || [];
+    renderPresetControls();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function renderPresetControls() {
+  const select = $("#voice-preset");
+  if (select) {
+    const current = select.value || "neutral";
+    select.innerHTML = "";
+    for (const preset of state.presets) {
+      select.append(el("option", { value: preset.id }, presetLabel(preset.id)));
+    }
+    select.value = current;
+  }
+  const chips = $("#vc-presets");
+  if (chips) {
+    chips.innerHTML = "";
+    for (const preset of state.presets) {
+      chips.append(el("button", {
+        type: "button",
+        class: preset.id === state.preset ? "is-active" : "",
+        onclick: () => { state.preset = preset.id; renderPresetControls(); }
+      }, presetLabel(preset.id)));
+    }
+  }
 }
 
 /* ---------------- uploads ---------------- */
@@ -198,6 +248,11 @@ function buildSpec() {
   if (cfg) options.cfg_value = cfg;
   const backend = $("#backend").value;
   if (backend) options.tts_backend = backend;
+  const preset = $("#voice-preset") ? $("#voice-preset").value : "neutral";
+  const pitch = Number(($("#voice-pitch") && $("#voice-pitch").value) || 0);
+  if (preset !== "neutral" || pitch) {
+    options.voice_change = { preset, pitch_semitones: pitch || null };
+  }
 
   return {
     source,
@@ -336,9 +391,10 @@ function renderJob(job) {
 function renderStageRail(job) {
   const rail = $("#stage-rail");
   rail.innerHTML = "";
-  const currentIndex = STAGES.indexOf(job.stage);
+  const stages = stagesFor(job);
+  const currentIndex = stages.indexOf(job.stage);
   const finished = ["done", "failed", "canceled"].includes(job.status);
-  STAGES.forEach((stage, index) => {
+  stages.forEach((stage, index) => {
     let cls = "stage";
     if (finished && job.status === "done") cls += " done";
     else if (index < currentIndex) cls += " done";
@@ -376,6 +432,9 @@ function renderResult(job) {
   const transcriptPanel = $("#transcript-panel");
   const players = $("#players");
   const player = $("#player");
+
+  const voicePanel = $("#voice-panel");
+  voicePanel.hidden = job.status !== "done";
 
   if (!result) {
     downloadsPanel.hidden = true;
@@ -563,6 +622,17 @@ function bindEvents() {
     });
   });
 
+  const vcApply = $("#vc-apply");
+  if (vcApply) vcApply.addEventListener("click", applyVoiceChange);
+  const vcPreview = $("#vc-preview-btn");
+  if (vcPreview) vcPreview.addEventListener("click", previewVoiceChange);
+  const vcPitch = $("#vc-pitch");
+  if (vcPitch) {
+    vcPitch.addEventListener("input", () => {
+      $("#vc-pitch-value").textContent = `${vcPitch.value} st`;
+    });
+  }
+
   $$("[data-ui-lang]").forEach((button) => {
     button.addEventListener("click", () => {
       window.currentLang = button.dataset.uiLang;
@@ -582,6 +652,77 @@ function bindEvents() {
   });
 }
 
+async function previewVoiceChange() {
+  const job = state.jobs.find((item) => item.id === state.selectedId);
+  if (!job) return;
+  const preset = state.preset || "neutral";
+  const pitch = Number($("#vc-pitch").value || 0);
+  if (preset === "neutral" && !pitch) {
+    showError(t("voiceChangerNeedChange"));
+    return;
+  }
+  const button = $("#vc-preview-btn");
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = t("voiceChangerPreviewBusy");
+  showError("");
+  try {
+    const response = await fetch(`/api/jobs/${job.id}/voice-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset, pitch_semitones: pitch || null })
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || response.statusText);
+    }
+    const blob = await response.blob();
+    const player = $("#vc-preview");
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = URL.createObjectURL(blob);
+    player.src = state.previewUrl;
+    player.hidden = false;
+    await player.play().catch(() => {});
+  } catch (error) {
+    showError(`${t("errorPrefix")}: ${error.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+async function applyVoiceChange() {
+  const job = state.jobs.find((item) => item.id === state.selectedId);
+  if (!job) return;
+  const preset = state.preset || "neutral";
+  const pitch = Number($("#vc-pitch").value || 0);
+  if (preset === "neutral" && !pitch) {
+    showError(t("voiceChangerNeedChange"));
+    return;
+  }
+  const button = $("#vc-apply");
+  const hint = $("#vc-hint");
+  const originalHint = hint.textContent;
+  button.disabled = true;
+  hint.textContent = t("voiceChangerBusy");
+  showError("");
+  try {
+    const created = await api(`/api/jobs/${job.id}/revoice`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset, pitch_semitones: pitch || null })
+    });
+    await loadJobs();
+    selectJob(created.id);
+    hint.textContent = t("voiceChangerStarted");
+  } catch (error) {
+    hint.textContent = originalHint;
+    showError(`${t("errorPrefix")}: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function startPolling() {
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(() => {
@@ -594,6 +735,7 @@ async function init() {
   applyLanguage();
   bindEvents();
   await loadCapabilities();
+  await loadVoicePresets();
   await loadJobs();
   startPolling();
   if (state.jobs.length) selectJob(state.jobs[0].id, { scroll: false });

@@ -23,6 +23,7 @@ Tests build their own media with ffmpeg, use the `demo` TTS backend and the `ide
 - `app/main.py` — FastAPI app, REST endpoints, SSE stream, static mount. `_looks_like_local_path` guards local `source` values.
 - `app/jobs.py` / `app/store.py` — job manager (thread pool, `max_jobs`), SQLite store with pid-based reaping of jobs orphaned by a restart.
 - `app/pipeline/` — `ingest → asr → segment → translate → tts → align → mux`, orchestrated by `runner.run_job`. Each stage logs through `ctx.log` and reports `ctx.progress`.
+- `app/pipeline/voicechange.py` — ffmpeg pitch/EQ chain (`rubberband` with formant preservation, falling back to `asetrate`+`atempo`) applied to a finished dub. `runner._run_revoice` re-renders an existing job from its dub track; `dub_track()` picks the audible one (`dub-voiced.wav` before `dub.wav`).
 - `app/static/` — `index.html`, `styles.css`, `i18n.js` (id/en dictionary), `app.js` (no framework, SSE-driven).
 
 ## Conventions
@@ -32,6 +33,8 @@ Tests build their own media with ffmpeg, use the `demo` TTS backend and the `ide
 - Stages must stay tolerant: a missing caption, thumbnail, or `original.mp4` should degrade to a warning, not fail the job.
 - `subtitles.<lang>.srt` collides when source == target; the runner skips translation and emits one subtitle artifact in that case.
 - Keep the pipeline importable without torch/voxcpm: heavy imports stay inside functions (`_transcribe_with_whisper`, TTS backends).
+- Revoice jobs skip ingest/ASR/translate: the UI builds its stage rail from `stagesFor(job)` (`REVOICE_STAGES`) instead of the fixed `STAGES` list.
+- `ingest` writes `source/media.json` with the resolved video/audio paths; a revoice job needs it because local-path sources are never copied into the job dir.
 
 ## Gotchas
 

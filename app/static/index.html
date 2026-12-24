@@ -114,6 +114,14 @@
               <option value="demo">Demo</option>
             </select>
           </label>
+          <label class="field">
+            <span data-i18n="voicePreset">Ubah suara</span>
+            <select id="voice-preset"></select>
+          </label>
+          <label class="field">
+            <span data-i18n="voicePitch">Geser pitch (semitone)</span>
+            <input id="voice-pitch" type="number" min="-12" max="12" step="0.5" placeholder="0" />
+          </label>
         </div>
       </details>
 
@@ -190,6 +198,25 @@
   <div class="panel" id="downloads-panel" hidden>
     <div class="panel-head"><h3 data-i18n="downloadsTitle">Unduhan</h3></div>
     <div class="downloads" id="downloads"></div>
+  </div>
+
+  <div class="panel" id="voice-panel" hidden>
+    <div class="panel-head">
+      <h3 data-i18n="voiceChangerTitle">Ubah suara hasil dubbing</h3>
+      <span class="mono" id="voice-panel-note" data-i18n="voiceChangerNote">tanpa sintesis ulang</span>
+    </div>
+    <div class="voice-controls">
+      <div class="segmented small" id="vc-presets"></div>
+      <label class="field inline">
+        <span data-i18n="voicePitch">Geser pitch (semitone)</span>
+        <input id="vc-pitch" type="range" min="-12" max="12" step="1" value="0" />
+        <output id="vc-pitch-value" class="mono">0 st</output>
+      </label>
+      <button type="button" class="ghost" id="vc-preview-btn" data-i18n="voiceChangerPreview">Dengar cuplikan</button>
+      <button type="button" class="primary" id="vc-apply" data-i18n="voiceChangerApply">Render ulang suara</button>
+    </div>
+    <p class="hint" id="vc-hint" data-i18n="voiceChangerHint">Membuat job baru dari trek dubbing yang sudah ada; transkrip dan subtitle dipakai ulang.</p>
+    <audio id="vc-preview" controls hidden></audio>
   </div>
 
   <div class="panel" id="transcript-panel" hidden>
